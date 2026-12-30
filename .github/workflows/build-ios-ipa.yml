@@ -1,0 +1,68 @@
+name: Build iOS IPA (macOS Cloud)
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ main ]
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: macos-14
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v4
+
+      - name: Check Xcode version
+        run: xcodebuild -version
+
+      - name: Install XcodeGen (generate .xcodeproj from project.yml)
+        run: |
+          if ! command -v xcodegen >/dev/null 2>&1; then
+            brew install xcodegen
+          fi
+          xcodegen --version
+
+      - name: Generate Xcode project and build unsigned Release app
+        run: |
+          set -e
+          xcodegen generate
+          xcodebuild -project DiaoLouPerf.xcodeproj \
+            -scheme DiaoLouPerf \
+            -sdk iphoneos \
+            -configuration Release \
+            -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            clean build
+
+      - name: Package Payload into .ipa
+        run: |
+          set -e
+          APP_DIR="build/Build/Products/Release-iphoneos/DiaoLouPerf.app"
+          ls -la "$APP_DIR"
+          mkdir -p Payload
+          cp -R "$APP_DIR" Payload/
+          zip -r -q DiaoLouPerf-iphone.ipa Payload
+          ls -lh DiaoLouPerf-iphone.ipa
+          unzip -l DiaoLouPerf-iphone.ipa | head -25
+
+      - name: Upload build artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: DiaoLouPerf-iphone-ipa
+          path: DiaoLouPerf-iphone.ipa
+          if-no-files-found: error
+
+      - name: Publish to GitHub Release (fixed latest download link)
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v1.0.0-${{ github.run_number }}
+          name: 调楼镇绩效 iPhone v1.0.0 (${{ github.run_number }})
+          body: "真机苹果原生 WKWebView 壳，加载线上手机工作台。未签名版可用爱思助手 IPA 签名后安装。"
+          files: DiaoLouPerf-iphone.ipa
+          make_latest: true
+          prerelease: false
